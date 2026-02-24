@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Decrypt Secure Message</title>
+</head>
+<body>
+
+  <h2>Decrypt Message</h2>
+
+  <input type="password" id="password" placeholder="Enter password"><br><br>
+
+  <button onclick="decryptMessage()">Decrypt</button>
+
+  <p id="output"></p>
+
+<script>
+async function decryptMessage() {
+
+  const hash = window.location.hash.substring(1);
+  const [messageID, mainKeyBase64] = hash.split(":");
+
+  const password = document.getElementById("password").value;
+
+  if (!password) {
+    alert("Enter password");
+    return;
+  }
+
+  // Request ciphertext from backend
+  const response = await fetch(
+    "http://localhost:5000/api/message/access/" + messageID,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        password: password,
+        latitude: 12.9716,
+        longitude: 77.5946
+      })
+    }
+  );
+
+  const data = await response.json();
+
+  if (data.error) {
+    document.getElementById("output").innerText = data.error;
+    return;
+  }
+
+  const ciphertext = Uint8Array.from(atob(data.ciphertext), c => c.charCodeAt(0));
+  const iv = Uint8Array.from(atob(data.iv), c => c.charCodeAt(0));
+  const mainKeyBytes = Uint8Array.from(atob(mainKeyBase64), c => c.charCodeAt(0));
+
+  const mainKey = await crypto.subtle.importKey(
+    "raw",
+    mainKeyBytes,
+    { name: "AES-GCM" },
+    false,
+    ["decrypt"]
+  );
+
+  try {
+    const decrypted = await crypto.subtle.decrypt(
+      { name: "AES-GCM", iv: iv },
+      mainKey,
+      ciphertext
+    );
+
+    const message = new TextDecoder().decode(decrypted);
+
+    document.getElementById("output").innerText = message;
+
+  } catch (error) {
+    document.getElementById("output").innerText = "Decryption failed";
+  }
+}
+</script>
+
+<script>
+async function accessMessage() {
+
+  const token = localStorage.getItem("token");
+  if (!token) {
+    alert("Please login first");
+    return;
+  }
+
+  const messageID = prompt("Enter Message ID:");
+  const password = prompt("Enter Message Password:");
+
+  const payload = {
+    password: password,
+    latitude: 12.9716,
+    longitude: 77.5946
+  };
+
+  const response = await fetch(
+    "http://localhost:5000/api/message/access/" + messageID,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer " + token
+      },
+      body: JSON.stringify(payload)
+    }
+  );
+
+  const data = await response.json();
+
+  if (response.ok) {
+    alert("Ciphertext: " + data.ciphertext);
+  } else {
+    alert(data.error);
+  }
+}
+</script>
+<button onclick="accessMessage()">Access Message</button>
+</body>
+</html>

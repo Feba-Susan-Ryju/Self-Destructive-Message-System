@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Phantom Secure Message</title>
+</head>
+<body>
+
+    <h2>Login</h2>
+
+<input id="username" placeholder="Username" />
+<input id="password" type="password" placeholder="Password" />
+<button onclick="login()">Login</button>
+
+<hr>
+
+<h2>Create Message</h2>
+
+<input id="receiver" placeholder="Receiver Username" />
+<textarea id="message" placeholder="Write your secret message"></textarea>
+
+<input id="msgPassword" type="password" placeholder="Message Password" />
+
+<button onclick="createMessage()">Encrypt & Send</button>
+
+  <h2>Create Secure Message</h2>
+
+  <textarea id="message" placeholder="Enter your secret message"></textarea><br><br>
+
+  <input type="password" id="password" placeholder="Set receiver password"><br><br>
+
+  <button onclick="encryptMessage()">Encrypt & Generate Link</button>
+
+  <p id="result"></p>
+
+<script>
+async function encryptMessage() {
+
+  const message = document.getElementById("message").value;
+  const password = document.getElementById("password").value;
+
+  if (!message || !password) {
+    alert("Enter message and password");
+    return;
+  }
+
+  // 🔑 Generate 256-bit main key
+  const mainKeyBytes = crypto.getRandomValues(new Uint8Array(32));
+
+  const mainKey = await crypto.subtle.importKey(
+    "raw",
+    mainKeyBytes,
+    { name: "AES-GCM" },
+    false,
+    ["encrypt"]
+  );
+
+  // Generate IV
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+
+  // Encrypt
+  const encodedMessage = new TextEncoder().encode(message);
+
+  const encrypted = await crypto.subtle.encrypt(
+    { name: "AES-GCM", iv: iv },
+    mainKey,
+    encodedMessage
+  );
+
+  const ciphertext = btoa(String.fromCharCode(...new Uint8Array(encrypted)));
+  const ivBase64 = btoa(String.fromCharCode(...iv));
+  const mainKeyBase64 = btoa(String.fromCharCode(...mainKeyBytes));
+
+  // Send to backend
+  const response = await fetch("http://localhost:5000/api/message/create", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      ciphertext: ciphertext,
+      iv: ivBase64,
+      authTag: "not_needed_here",
+      password: password,
+      unlockTime: new Date(),
+      expiryTime: new Date(Date.now() + 86400000), // +1 day
+      latitude: 12.9716,
+      longitude: 77.5946,
+      radius: 5000,
+      readLimit: 1
+    })
+  });
+
+  const data = await response.json();
+
+ const secureLink =
+  "http://127.0.0.1:5500/phantom-frontend/decrypt.html#" +
+  data.messageID + ":" + mainKeyBase64;
+
+  document.getElementById("result").innerHTML =
+    "<b>Share this secure link:</b><br>" + secureLink;
+}
+</script>
+
+<script>
+async function login() {
+  const username = document.getElementById("username").value;
+  const password = document.getElementById("password").value;
+
+  const response = await fetch("http://localhost:5000/api/auth/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username, password })
+  });
+
+  const data = await response.json();
+
+  if (response.ok) {
+    localStorage.setItem("token", data.token);
+    localStorage.setItem("username", username);
+    alert("Login successful");
+  } else {
+    alert(data.error);
+  }
+}
+
+async function createMessage() {
+
+  const token = localStorage.getItem("token");
+  if (!token) {
+    alert("Please login first");
+    return;
+  }
+
+  const receiver = document.getElementById("receiver").value;
+  const message = document.getElementById("message").value;
+  const msgPassword = document.getElementById("msgPassword").value;
+
+  // ⚠ For now we send message as ciphertext directly
+  // Later you will integrate AES here
+
+  const payload = {
+    receiver: receiver,
+    ciphertext: message,
+    iv: "dummy_iv",
+    authTag: "dummy_tag",
+    password: msgPassword,
+    unlockTime: new Date(),
+    expiryTime: new Date(Date.now() + 86400000),
+    latitude: 12.9716,
+    longitude: 77.5946,
+    radius: 5000,
+    readLimit: 1
+  };
+
+  const response = await fetch("http://localhost:5000/api/message/create", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Authorization": "Bearer " + token
+    },
+    body: JSON.stringify(payload)
+  });
+
+  const data = await response.json();
+
+  if (response.ok) {
+    alert("Message Created! ID: " + data.messageID);
+  } else {
+    alert(data.error);
+  }
+}
+</script>
+</body>
+</html>
